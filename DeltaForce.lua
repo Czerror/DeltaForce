@@ -1,4 +1,4 @@
-﻿--[[ Script Start ]]
+--[[ Script Start ]]
 
 ------------------------------------------ [[ 玩家自定义 ]] ------------------------------------------
 -- It is recommended to review the help documents and modify the following contents.
@@ -33,7 +33,7 @@ userInfo = {
 
 	-- 支持的枪械，排列顺序即是配置顺序，可以自行调整。
 	-- 新增口径只需: 1.在canUse添加条目 2.在ballisticData添加对应弹道数据
-	-- {口径, 模式, 系数} 模式：0 - 不启用 | 1 - 启用
+	-- {口径, 模式, 系数} 模式：0 - 不启用 | 1 - 启用 | 2 - 开启连点
 	-- 系数：枪械自身系数，基于 ADS 进行调整 (ADS为全局系数，此处为自身系数)
 	--
 	-- ★ 新增口径示例 (以 ".300" 为例):
@@ -63,10 +63,10 @@ userInfo = {
 		{ "PKM",     1,      1 },
 		{ "M250",    1,      1 },
 		{ "ASV",     1,      1 },
-		{ "MK",      1,      1 },
+		{ "MK472",   1,      1},
 	},
 
-	-- 弹道数据配置 (单层 ballistic 用于普通压枪；嵌套 ballistic 中每个子表是一组点射)
+	-- 弹道数据配置 (interval=射速间隔ms, ballistic={发数, X补偿, Y补偿})
 	ballisticData = {
 		["M14"] = {
 			interval = 82,
@@ -132,14 +132,15 @@ userInfo = {
 				{45, 3, 30},
 			}
 		},
-		["MK"] = {
+		["MK472"] = {
 			interval = 96,
 			ballistic = {
-				{
-					{1, 0, 0},
-					{2, 0, 12},
-					{3, -6, 22},
-				},
+				{1, 0, 0},
+				{2, -6, 22},
+				{10, -7, 22},
+				{20, 3, 11},
+				{30, -1, 12},
+				{40, -9, 11},
 			}
 		},
 	},
@@ -147,13 +148,13 @@ userInfo = {
 	-- 鼠标 G 键绑定：指令 = 键号，0 = 不启用
 	G_bind = {
 		M14 = 0,
-		MK47 = 6,
-		MP5 = 0,
+		MK47 = 0,
+		MP5 = 6,
 		PKM = 0,
 		M250 = 0,
 		ASV = 0,
-		MK = 4,
-		peak = 0, -- peak摇摆开关
+		MK472 = 0,
+		peak = 4, -- peak摇摆开关
 		jumpSlide = 10, -- 大跳滑铲 (Space → 800ms → C)
 		scissors = 11, -- 剪刀 (C → 800ms → Space)
 	},
@@ -165,7 +166,7 @@ userInfo = {
 		PKM = 0,
 		M250 = 0,
 		ASV = 0,
-		MK = 0,
+		MK472 = 0,
 		peak = 1,
 		jumpSlide = 2,
 		scissors = 3,
@@ -216,9 +217,7 @@ DeltaForce = {
 	G1 = false, -- G1键状态
 	currentTime = 0, -- 此刻
 	bulletIndex = 0, -- 第几颗子弹
-	isShooting = false, -- 嵌套弹道组的持续射击状态
-	shootingOptions = nil, -- 本轮射击使用的配置
-	burstGroupIndex = 1, -- 当前弹道组
+	lastClickIndex = 0, -- 连点模式已触发的射击间隔
 	peakEnabled = false, -- peak摇摆开关 (通过G_bind指令切换)
 	peakSleep = 175, -- peak摇摆延迟(ms)，Q按下后等待此时间再按E
 	peakState = 0, -- peak状态: 0=就绪, 1=已按Q等待E, 2=已按E等待下一轮Q
@@ -274,64 +273,46 @@ function DeltaForce.execOptions (caliber, options)
 
 	local gunInfo = DeltaForce.caliberConfig[caliber]
 	local ratio = DeltaForce.generalSensitivityRatio * gunInfo[2]
-	local grouped = type(options.ballistic[1][1]) == "table"
-	local sourceGroups = grouped and options.ballistic or { options.ballistic }
-	local compiledGroups = {}
 
-	for groupIndex = 1, #sourceGroups do
-		local source = sourceGroups[groupIndex]
-		local yPerBullet = {}
-		local xPerBullet = {}
-		local yCumulative = {}
-		local xCumulative = {}
-		local idx = 1
+	-- 逐发展开容器
+	local yPerBullet = {}
+	local xPerBullet = {}
+	-- 累计容器
+	local yCumulative = {}
+	local xCumulative = {}
 
-		for i = 1, #source do
-			local entry = source[i]
-			local nextCount = entry[1]
-			if i ~= 1 then
-				nextCount = entry[1] - source[i - 1][1]
-			end
-			local xVal = entry[2] * ratio
-			local yVal = (entry[3] or 0) * ratio
-			for j = 1, nextCount do
-				yPerBullet[idx] = yVal
-				xPerBullet[idx] = xVal
-				idx = idx + 1
-			end
+	local idx = 1
+	for i = 1, #options.ballistic do
+		local entry = options.ballistic[i]
+		local nextCount = entry[1]
+		if i ~= 1 then
+			nextCount = entry[1] - options.ballistic[i - 1][1]
 		end
-
-		for i = 1, #yPerBullet do
-			if i == 1 then
-				yCumulative[i] = yPerBullet[i]
-				xCumulative[i] = xPerBullet[i]
-			else
-				yCumulative[i] = yCumulative[i - 1] + yPerBullet[i]
-				xCumulative[i] = xCumulative[i - 1] + xPerBullet[i]
-			end
+		local xVal = entry[2] * ratio
+		local yVal = (entry[3] or 0) * ratio
+		for j = 1, nextCount do
+			yPerBullet[idx] = yVal
+			xPerBullet[idx] = xVal
+			idx = idx + 1
 		end
-
-		compiledGroups[groupIndex] = {
-			duration = options.interval * #yCumulative,
-			amount = #yCumulative,
-			interval = options.interval,
-			ballistic = yCumulative,
-			ballisticX = xCumulative,
-		}
 	end
 
-	if not grouped then
-		return compiledGroups[1]
+	for i = 1, #yPerBullet do
+		if i == 1 then
+			yCumulative[i] = yPerBullet[i]
+			xCumulative[i] = xPerBullet[i]
+		else
+			yCumulative[i] = yCumulative[i - 1] + yPerBullet[i]
+			xCumulative[i] = xCumulative[i - 1] + xPerBullet[i]
+		end
 	end
 
-	local firstGroup = compiledGroups[1]
 	return {
-		duration = firstGroup.duration,
-		amount = firstGroup.amount,
-		interval = firstGroup.interval,
-		ballistic = firstGroup.ballistic,
-		ballisticX = firstGroup.ballisticX,
-		groups = compiledGroups,
+		duration = options.interval * #yCumulative, -- Time of duration
+		amount = #yCumulative, -- Number of bullets
+		interval = options.interval, -- Time of each bullet
+		ballistic = yCumulative, -- Y ballistic data (cumulative)
+		ballisticX = xCumulative, -- X ballistic data (cumulative)
 	}
 
 end
@@ -348,6 +329,13 @@ function DeltaForce.init ()
 
 		if mode >= 1 then
 			DeltaForce.ballistics[type] = DeltaForce.execOptions(type, userInfo.ballisticData[type])
+			if mode == 2 then
+				DeltaForce.ballistics[type].amount = math.min(DeltaForce.ballistics[type].amount, 3)
+				DeltaForce.ballistics[type].duration = DeltaForce.ballistics[type].interval * DeltaForce.ballistics[type].amount
+			end
+			DeltaForce.ballistics[type].autoContinuousFiring = ({ 0, 0, 1 })[
+				math.max(1, math.min(mode + 1, 3))
+			]
 			DeltaForce.enabledTypes[#DeltaForce.enabledTypes + 1] = type
 			if DeltaForce.bulletType == "" then DeltaForce.bulletType = type end
 		end
@@ -364,7 +352,7 @@ function DeltaForce.SetRandomseed ()
 end
 
 --[[ Before automatic press gun ]]
-function DeltaForce.auto (options, holdLast)
+function DeltaForce.auto (options)
 
 	-- Accurate aiming press gun
 	DeltaForce.currentTime = GetRunningTime()
@@ -379,10 +367,6 @@ function DeltaForce.auto (options, holdLast)
 		DeltaForce.bulletIndex = baseIndex + 1
 		targetX = options.ballisticX[baseIndex] + (options.ballisticX[baseIndex + 1] - options.ballisticX[baseIndex]) * fraction
 		targetY = options.ballistic[baseIndex] + (options.ballistic[baseIndex + 1] - options.ballistic[baseIndex]) * fraction
-	elseif holdLast then
-		DeltaForce.bulletIndex = options.amount
-		targetX = options.ballisticX[options.amount]
-		targetY = options.ballistic[options.amount]
 	else
 		DeltaForce.bulletIndex = options.amount
 		local overflow = position - (options.amount - 1)
@@ -399,6 +383,15 @@ function DeltaForce.auto (options, holdLast)
 	-- 4-fold pressure gun mode
 	local realY = DeltaForce.getRealY(options, y)
 	MoveMouseRelative(x, realY)
+	-- Whether to issue automatically or not
+	if options.autoContinuousFiring == 1 then
+		local clickIndex = math.floor(position)
+		if clickIndex > DeltaForce.lastClickIndex then
+			PressAndReleaseMouseButton(1)
+			DeltaForce.lastClickIndex = clickIndex
+		end
+	end
+
 	-- Real-time operation parameters
 	DeltaForce.autoLog(options, x, y, targetX, targetY)
 	DeltaForce.outputLogRender()
@@ -657,84 +650,41 @@ end
 
 --[[ Automatic press gun ]]
 function DeltaForce.OnEvent_NoRecoil (event, arg, family)
-	if event == "M_PRESSED" and arg == 3 and DeltaForce.isShooting then
-		DeltaForce.shooting()
-		return
-	end
-
-	if event == "MOUSE_BUTTON_RELEASED" and arg == 1 and family == "mouse" and DeltaForce.isShooting then
-		DeltaForce.isShooting = false
-		DeltaForce.finishShooting()
-		return
-	end
-
 	if event == "MOUSE_BUTTON_PRESSED" and arg == 1 and family == "mouse" then
 		if not DeltaForce.runStatus() then return false end
 		if DeltaForce.isAimingState("ADS") or DeltaForce.isAimingState("Aim") then
-			local options = DeltaForce.ballistics[DeltaForce.bulletType]
-			DeltaForce.shootingOptions = options
 			DeltaForce.startTime = GetRunningTime()
 			DeltaForce.G1 = true
-			DeltaForce.isShooting = options.groups ~= nil
-			DeltaForce.burstGroupIndex = 1
-			DeltaForce.counter = 0
-			DeltaForce.xCounter = 0
+			DeltaForce.lastClickIndex = 0
 			DeltaForce.peakState = 0
 			DeltaForce.peakTime = 0
-			if DeltaForce.isShooting then
-				SetMKeyState(3, "kb")
-			else
-				DeltaForce.shooting()
-				DeltaForce.finishShooting()
+			DeltaForce.shooting()
+			-- 循环结束后清理：释放按键并返回未归位的补偿
+			local peakX = math.round(80 * DeltaForce.generalSensitivityRatio)
+			if DeltaForce.peakState == 1 then
+				ReleaseKey("q")
+			elseif DeltaForce.peakState == 2 then
+				MoveMouseRelative(-peakX, 0)
+				ReleaseKey("q")
+			elseif DeltaForce.peakState == 3 then
+				ReleaseKey("e")
+			elseif DeltaForce.peakState == 4 then
+				MoveMouseRelative(peakX, 0)
+				ReleaseKey("e")
 			end
+			DeltaForce.G1 = false
+			DeltaForce.counter = 0
+			DeltaForce.xCounter = 0
+			DeltaForce.SetRandomseed()
 		end
 	end
-end
-
-function DeltaForce.finishShooting ()
-	local peakX = math.round(80 * DeltaForce.generalSensitivityRatio)
-	if DeltaForce.peakState == 1 then
-		ReleaseKey("q")
-	elseif DeltaForce.peakState == 2 then
-		MoveMouseRelative(-peakX, 0)
-		ReleaseKey("q")
-	elseif DeltaForce.peakState == 3 then
-		ReleaseKey("e")
-	elseif DeltaForce.peakState == 4 then
-		MoveMouseRelative(peakX, 0)
-		ReleaseKey("e")
-	end
-	DeltaForce.G1 = false
-	DeltaForce.shootingOptions = nil
-	DeltaForce.counter = 0
-	DeltaForce.xCounter = 0
-	DeltaForce.SetRandomseed()
 end
 
 --[[ 压枪循环：持续执行直到松开左键 ]]
 function DeltaForce.shooting ()
-	local options = DeltaForce.shootingOptions
-	if options.groups then
-		local group = options.groups[DeltaForce.burstGroupIndex]
-		if GetRunningTime() - DeltaForce.startTime >= group.duration then
-			PressAndReleaseMouseButton(1)
-			DeltaForce.burstGroupIndex = DeltaForce.burstGroupIndex % #options.groups + 1
-			DeltaForce.startTime = GetRunningTime()
-			DeltaForce.counter = 0
-			DeltaForce.xCounter = 0
-			group = options.groups[DeltaForce.burstGroupIndex]
-		end
-		DeltaForce.peakUpdate()
-		DeltaForce.auto(group, true)
-		if DeltaForce.isShooting then
-			SetMKeyState(3, "kb")
-		end
-		return
-	end
-
 	repeat
 		DeltaForce.peakUpdate()
-		DeltaForce.auto(options)
+		DeltaForce.auto(DeltaForce.ballistics[DeltaForce.bulletType])
 	until not IsMouseButtonPressed(1)
 end
 
