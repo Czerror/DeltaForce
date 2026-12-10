@@ -1,4 +1,4 @@
---[[ Script Start ]]
+﻿--[[ Script Start ]]
 
 ------------------------------------------ [[ 玩家自定义 ]] ------------------------------------------
 -- It is recommended to review the help documents and modify the following contents.
@@ -56,14 +56,14 @@ userInfo = {
 	--   [".300"] = 7,
 	--
 	canUse = {
-		--口径        模式    系数
-		{ "M14",      1,      1 },
-		{ "MK47",     1,      1 },
+		--口径       模式    系数
+		{ "M14",     1,      1 },
+		{ "MK47",    1,      1 },
 		{ "MP5",     1,      1 },
 		{ "PKM",     1,      1 },
 		{ "M250",    1,      1 },
 		{ "ASV",     1,      1 },
-		{ "MK472",   1,      1},
+		{ "MK",      2,      1 },
 	},
 
 	-- 弹道数据配置 (interval=射速间隔ms, ballistic={发数, X补偿, Y补偿})
@@ -132,15 +132,10 @@ userInfo = {
 				{45, 3, 30},
 			}
 		},
-		["MK472"] = {
+		["MK"] = {
 			interval = 96,
 			ballistic = {
 				{1, 0, 0},
-				{2, -6, 22},
-				{10, -7, 22},
-				{20, 3, 11},
-				{30, -1, 12},
-				{40, -9, 11},
 			}
 		},
 	},
@@ -148,13 +143,13 @@ userInfo = {
 	-- 鼠标 G 键绑定：指令 = 键号，0 = 不启用
 	G_bind = {
 		M14 = 0,
-		MK47 = 0,
-		MP5 = 6,
+		MK47 = 6,
+		MP5 = 0,
 		PKM = 0,
 		M250 = 0,
 		ASV = 0,
-		MK472 = 0,
-		peak = 4, -- peak摇摆开关
+		MK = 4,
+		peak = 0, -- peak摇摆开关
 		jumpSlide = 10, -- 大跳滑铲 (Space → 800ms → C)
 		scissors = 11, -- 剪刀 (C → 800ms → Space)
 	},
@@ -166,7 +161,7 @@ userInfo = {
 		PKM = 0,
 		M250 = 0,
 		ASV = 0,
-		MK472 = 0,
+		MK = 0,
 		peak = 1,
 		jumpSlide = 2,
 		scissors = 3,
