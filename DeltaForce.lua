@@ -33,13 +33,13 @@ userInfo = {
 
 	-- 支持的枪械，排列顺序即是配置顺序，可以自行调整。
 	-- 新增口径只需: 1.在canUse添加条目 2.在ballisticData添加对应弹道数据
-	-- canUse 中列出的枪械均启用，格式为 {枪械, 系数}
+	-- {口径, 模式, 系数} 模式：0 - 不启用 | 1 - 启用
 	-- 系数：枪械自身系数，基于 ADS 进行调整 (ADS为全局系数，此处为自身系数)
 	--
 	-- ★ 新增口径示例 (以 ".300" 为例):
 	--
 	-- 第1步 - 在 canUse 中添加一行:
-	--   { ".300",     1 },
+	--   { ".300",     1,      1 },
 	--
 	-- 第2步 - 在 ballisticData 中添加同名数据:
 	--   [".300"] = {
@@ -56,14 +56,14 @@ userInfo = {
 	--   [".300"] = 7,
 	--
 	canUse = {
-		--枪械        系数
-		{ "M14",      1 },
-		{ "MK47",     1 },
-		{ "MP5",      1 },
-		{ "PKM",      1 },
-		{ "M250",     1 },
-		{ "ASV",      1 },
-		{ "MK",       1 },
+		--口径        模式    系数
+		{ "M14",      1,      1 },
+		{ "MK47",     1,      1 },
+		{ "MP5",     1,      1 },
+		{ "PKM",     1,      1 },
+		{ "M250",    1,      1 },
+		{ "ASV",     1,      1 },
+		{ "MK",      1,      1 },
 	},
 
 	-- 弹道数据配置 (单层 ballistic 用于普通压枪；嵌套 ballistic 中每个子表是一组点射)
@@ -273,7 +273,7 @@ function DeltaForce.execOptions (caliber, options)
 	]]
 
 	local gunInfo = DeltaForce.caliberConfig[caliber]
-	local ratio = DeltaForce.generalSensitivityRatio * gunInfo
+	local ratio = DeltaForce.generalSensitivityRatio * gunInfo[2]
 	local grouped = type(options.ballistic[1][1]) == "table"
 	local sourceGroups = grouped and options.ballistic or { options.ballistic }
 	local compiledGroups = {}
@@ -342,11 +342,15 @@ function DeltaForce.init ()
 	for i = 1, #userInfo.canUse do
 		local entry = userInfo.canUse[i]
 		local type = entry[1]
-		local ratio = entry[2]
-		DeltaForce.caliberConfig[type] = ratio
-		DeltaForce.ballistics[type] = DeltaForce.execOptions(type, userInfo.ballisticData[type])
-		DeltaForce.enabledTypes[#DeltaForce.enabledTypes + 1] = type
-		if DeltaForce.bulletType == "" then DeltaForce.bulletType = type end
+		local mode = entry[2]
+		local ratio = entry[3]
+		DeltaForce.caliberConfig[type] = { mode, ratio }
+
+		if mode >= 1 then
+			DeltaForce.ballistics[type] = DeltaForce.execOptions(type, userInfo.ballisticData[type])
+			DeltaForce.enabledTypes[#DeltaForce.enabledTypes + 1] = type
+			if DeltaForce.bulletType == "" then DeltaForce.bulletType = type end
+		end
 	end
 
 	DeltaForce.SetRandomseed()
@@ -600,7 +604,7 @@ function DeltaForce.outputLogGunSwitchTable ()
 		local type = DeltaForce.enabledTypes[i]
 		local config = DeltaForce.caliberConfig[type]
 		local tag = type == DeltaForce.bulletType and "=> " or "      "
-		resStr = table.concat({ resStr, tag, i, "\t", tag, type, "\t", tag, config, "\n" })
+		resStr = table.concat({ resStr, tag, i, "\t", tag, type, "\t", tag, config[2], "\n" })
 	end
 
 	return resStr
