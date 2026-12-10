@@ -66,7 +66,7 @@ userInfo = {
 		{ "MK",       1 },
 	},
 
-	-- 弹道数据配置 (单层 ballistic 用于普通压枪；嵌套 ballistic 中每个子表是一组点射)
+	-- 弹道数据配置 (平铺 ballistic 是一组；嵌套 ballistic 中每个子表是一组)
 	ballisticData = {
 		["M14"] = {
 			interval = 82,
@@ -135,11 +135,7 @@ userInfo = {
 		["MK"] = {
 			interval = 96,
 			ballistic = {
-				{
-					{1, 0, 0},
-					{2, 0, 12},
-					{3, -6, 22},
-				},
+				{1, 0, 0},
 			}
 		},
 	},
@@ -216,9 +212,10 @@ DeltaForce = {
 	G1 = false, -- G1键状态
 	currentTime = 0, -- 此刻
 	bulletIndex = 0, -- 第几颗子弹
-	isShooting = false, -- 嵌套弹道组的持续射击状态
+	isShooting = false, -- ballistic 组的持续射击状态
 	shootingOptions = nil, -- 本轮射击使用的配置
 	burstGroupIndex = 1, -- 当前弹道组
+	lastClickIndex = 0, -- 当前弹道组已触发的后续发数
 	peakEnabled = false, -- peak摇摆开关 (通过G_bind指令切换)
 	peakSleep = 175, -- peak摇摆延迟(ms)，Q按下后等待此时间再按E
 	peakState = 0, -- peak状态: 0=就绪, 1=已按Q等待E, 2=已按E等待下一轮Q
@@ -318,10 +315,6 @@ function DeltaForce.execOptions (caliber, options)
 			ballistic = yCumulative,
 			ballisticX = xCumulative,
 		}
-	end
-
-	if not grouped then
-		return compiledGroups[1]
 	end
 
 	local firstGroup = compiledGroups[1]
@@ -671,18 +664,14 @@ function DeltaForce.OnEvent_NoRecoil (event, arg, family)
 			DeltaForce.shootingOptions = options
 			DeltaForce.startTime = GetRunningTime()
 			DeltaForce.G1 = true
-			DeltaForce.isShooting = options.groups ~= nil
+			DeltaForce.isShooting = true
 			DeltaForce.burstGroupIndex = 1
+			DeltaForce.lastClickIndex = 0
 			DeltaForce.counter = 0
 			DeltaForce.xCounter = 0
 			DeltaForce.peakState = 0
 			DeltaForce.peakTime = 0
-			if DeltaForce.isShooting then
-				SetMKeyState(3, "kb")
-			else
-				DeltaForce.shooting()
-				DeltaForce.finishShooting()
-			end
+			SetMKeyState(3, "kb")
 		end
 	end
 end
@@ -702,6 +691,7 @@ function DeltaForce.finishShooting ()
 	end
 	DeltaForce.G1 = false
 	DeltaForce.shootingOptions = nil
+	DeltaForce.lastClickIndex = 0
 	DeltaForce.counter = 0
 	DeltaForce.xCounter = 0
 	DeltaForce.SetRandomseed()
@@ -710,28 +700,28 @@ end
 --[[ 压枪循环：持续执行直到松开左键 ]]
 function DeltaForce.shooting ()
 	local options = DeltaForce.shootingOptions
-	if options.groups then
-		local group = options.groups[DeltaForce.burstGroupIndex]
-		if GetRunningTime() - DeltaForce.startTime >= group.duration then
+	local group = options.groups[DeltaForce.burstGroupIndex]
+	local elapsed = GetRunningTime() - DeltaForce.startTime
+	if elapsed >= group.duration then
+		DeltaForce.burstGroupIndex = DeltaForce.burstGroupIndex % #options.groups + 1
+		DeltaForce.startTime = GetRunningTime()
+		DeltaForce.lastClickIndex = 0
+		DeltaForce.counter = 0
+		DeltaForce.xCounter = 0
+		group = options.groups[DeltaForce.burstGroupIndex]
+		PressAndReleaseMouseButton(1)
+	else
+		local clickIndex = math.floor(elapsed / group.interval)
+		if clickIndex > DeltaForce.lastClickIndex then
 			PressAndReleaseMouseButton(1)
-			DeltaForce.burstGroupIndex = DeltaForce.burstGroupIndex % #options.groups + 1
-			DeltaForce.startTime = GetRunningTime()
-			DeltaForce.counter = 0
-			DeltaForce.xCounter = 0
-			group = options.groups[DeltaForce.burstGroupIndex]
+			DeltaForce.lastClickIndex = clickIndex
 		end
-		DeltaForce.peakUpdate()
-		DeltaForce.auto(group, true)
-		if DeltaForce.isShooting then
-			SetMKeyState(3, "kb")
-		end
-		return
 	end
-
-	repeat
-		DeltaForce.peakUpdate()
-		DeltaForce.auto(options)
-	until not IsMouseButtonPressed(1)
+	DeltaForce.peakUpdate()
+	DeltaForce.auto(group, true)
+	if DeltaForce.isShooting then
+		SetMKeyState(3, "kb")
+	end
 end
 
 -- [[ processing instruction ]]
