@@ -380,9 +380,13 @@ function DeltaForce.auto (options)
 	MoveMouseRelative(x, realY)
 	-- Whether to issue automatically or not
 	if options.autoContinuousFiring == 1 then
+		if not (DeltaForce.isAimingState("ADS") or DeltaForce.isAimingState("Aim")) then return false end
 		local clickIndex = math.floor(position)
 		if clickIndex > DeltaForce.lastClickIndex then
-			PressAndReleaseMouseButton(1)
+			if not IsMouseButtonPressed(1) then return false end
+			-- 首组由实体左键触发，续点先松后按，让游戏收到下一次按下。
+			ReleaseMouseButton(1)
+			PressMouseButton(1)
 			DeltaForce.lastClickIndex = clickIndex
 		end
 	end
@@ -395,7 +399,7 @@ function DeltaForce.auto (options)
 	DeltaForce.counter = DeltaForce.counter + y
 
 	DeltaForce.autoSleep(IsKeyLockOn("scrolllock"))
-
+	return true
 end
 
 --[[ Sleep of DeltaForce.auto ]]
@@ -675,12 +679,13 @@ function DeltaForce.OnEvent_NoRecoil (event, arg, family)
 	end
 end
 
---[[ 压枪循环：持续执行直到松开左键 ]]
+--[[ 松开左键结束；连点模式也在失去瞄准条件时结束。 ]]
 function DeltaForce.shooting ()
 	repeat
 		DeltaForce.peakUpdate()
-		DeltaForce.auto(DeltaForce.ballistics[DeltaForce.bulletType])
+		if not DeltaForce.auto(DeltaForce.ballistics[DeltaForce.bulletType]) then break end
 	until not IsMouseButtonPressed(1)
+	if DeltaForce.lastClickIndex > 0 then ReleaseMouseButton(1) end
 end
 
 -- [[ processing instruction ]]
